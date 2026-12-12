@@ -68,8 +68,9 @@ func main() {
 	// syncs run or can be triggered and no provider worker runs. The first
 	// sync starts right away, in the background.
 	syncs := handler.Syncs{}
+	var listmonkClient *listmonk.Client // nil without Listmonk
 	if appConfig.ListmonkHost != "" {
-		listmonkClient := listmonk.New(appConfig.ListmonkHost, appConfig.ListmonkAPIUser, appConfig.ListmonkAPIToken)
+		listmonkClient = listmonk.New(appConfig.ListmonkHost, appConfig.ListmonkAPIUser, appConfig.ListmonkAPIToken)
 		syncs[string(syncjob.KindListmonkLists)] = func(ctx context.Context) error {
 			return syncjob.RunListmonkListSync(ctx, pool, listmonkClient)
 		}
@@ -117,7 +118,7 @@ func main() {
 	// frontend at / and forward only /api/ here. Handler patterns below stay
 	// unprefixed; StripPrefix trims /api before matching.
 	api := http.NewServeMux()
-	registerRoutes(api, requestContext, keycloakProvider, pool, syncs, members.Service{PushEnabled: appConfig.ListmonkHost != ""})
+	registerRoutes(api, requestContext, keycloakProvider, pool, syncs, members.Service{PushEnabled: appConfig.ListmonkHost != ""}, listmonkClient)
 
 	// Dev-only Swagger UI, off by default (see config.EnableSwaggerDocs).
 	// Mounted under /api like everything else, at /api/docs/index.html.

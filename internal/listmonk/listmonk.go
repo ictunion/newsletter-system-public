@@ -1,7 +1,6 @@
 // Package listmonk is a thin client for the parts of the Listmonk API
 // (https://listmonk.app/docs/apis/) the worker and the Listmonk syncs use.
-// Behavior noted here was checked against Listmonk v6.2 (see
-// docs/architecture.md, "Listmonk behavior we rely on").
+// Behavior noted here was checked against Listmonk v6.2.
 package listmonk
 
 import (

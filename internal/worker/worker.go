@@ -1,6 +1,6 @@
 // Package worker runs provider_jobs: it makes Listmonk match our DB for a
 // subscriber (push_subscriber) or deletes a subscriber there
-// (delete_subscriber). See docs/architecture.md, "Provider worker".
+// (delete_subscriber).
 package worker
 
 import (
@@ -199,12 +199,29 @@ func (w Worker) push(ctx context.Context, subscriberID pgtype.UUID) error {
 			remove = append(remove, listID)
 		}
 	}
+	ourList := map[int]pgtype.UUID{}
+	for _, row := range rows {
+		if row.ListmonkID != nil {
+			ourList[int(*row.ListmonkID)] = row.ListID
+		}
+	}
+	confirmed, unsubscribed := "confirmed", "unsubscribed"
 	for _, change := range []struct {
 		action  listmonk.ListAction
 		listIDs []int
-	}{{listmonk.ListAdd, add}, {listmonk.ListUnsubscribe, unsubscribe}, {listmonk.ListRemove, remove}} {
+		status  *string
+	}{{listmonk.ListAdd, add, &confirmed}, {listmonk.ListUnsubscribe, unsubscribe, &unsubscribed}, {listmonk.ListRemove, remove, nil}} {
 		if err := w.Listmonk.ManageLists(ctx, current.ID, change.action, change.listIDs); err != nil {
 			return err
+		}
+		// Record what Listmonk now has, so a later opt-out there is never
+		// mistaken for one already imported (see ImportMemberships).
+		for _, listmonkID := range change.listIDs {
+			if err := queries.SetListmonkStatus(ctx, db.SetListmonkStatusParams{
+				SubscriberID: subscriberID, ListID: ourList[listmonkID], ListmonkStatus: change.status,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -265,11 +282,14 @@ func ImportMemberships(ctx context.Context, queries *db.Queries, subscriberID pg
 			status = "unsubscribed"
 		}
 		existing, ok := ours[listID]
+		// An opt-out we already imported, on a row subscribed again since, is
+		// the member re-joining via /me: our row wins and the push re-adds them.
+		seenOptOut := membership.SubscriptionStatus == "unsubscribed" && existing.ListmonkStatus != nil && *existing.ListmonkStatus == "unsubscribed"
 		switch {
 		case !ok:
 			_, err = queries.InsertSubscription(ctx, db.InsertSubscriptionParams{SubscriberID: subscriberID, ListID: listID, Status: status, Source: "manual"})
 			changes++
-		case status == "unsubscribed" && existing.Status != "unsubscribed",
+		case status == "unsubscribed" && existing.Status != "unsubscribed" && !(seenOptOut && current.Status != "blocklisted"),
 			reviveChangedBefore != nil && status == "subscribed" && existing.Status == "removed" && existing.UpdatedAt.Before(*reviveChangedBefore):
 			err = queries.SetSubscriptionStatus(ctx, db.SetSubscriptionStatusParams{SubscriberID: subscriberID, ListID: listID, Status: status})
 			changes++

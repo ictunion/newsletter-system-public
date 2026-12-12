@@ -84,9 +84,9 @@ func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) 
 }
 
 const createMember = `-- name: CreateMember :one
-INSERT INTO subscribers (email, name, member_number, city, lang)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at
+INSERT INTO subscribers (email, name, member_number, city, lang, keycloak_sub)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub
 `
 
 type CreateMemberParams struct {
@@ -95,6 +95,7 @@ type CreateMemberParams struct {
 	MemberNumber *int32  `json:"member_number"`
 	City         *string `json:"city"`
 	Lang         *string `json:"lang"`
+	KeycloakSub  *string `json:"keycloak_sub"`
 }
 
 func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (Subscriber, error) {
@@ -104,6 +105,7 @@ func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (Sub
 		arg.MemberNumber,
 		arg.City,
 		arg.Lang,
+		arg.KeycloakSub,
 	)
 	var i Subscriber
 	err := row.Scan(
@@ -116,6 +118,7 @@ func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (Sub
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }
@@ -123,7 +126,7 @@ func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (Sub
 const createNonMember = `-- name: CreateNonMember :one
 INSERT INTO subscribers (email, name, listmonk_subscriber_id)
 VALUES ($1, $2, $3)
-RETURNING id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at
+RETURNING id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub
 `
 
 type CreateNonMemberParams struct {
@@ -146,6 +149,7 @@ func (q *Queries) CreateNonMember(ctx context.Context, arg CreateNonMemberParams
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }
@@ -464,7 +468,7 @@ func (q *Queries) GetList(ctx context.Context, id pgtype.UUID) (NewsletterList, 
 }
 
 const getSubscriber = `-- name: GetSubscriber :one
-SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at FROM subscribers WHERE id = $1
+SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub FROM subscribers WHERE id = $1
 `
 
 func (q *Queries) GetSubscriber(ctx context.Context, id pgtype.UUID) (Subscriber, error) {
@@ -480,12 +484,13 @@ func (q *Queries) GetSubscriber(ctx context.Context, id pgtype.UUID) (Subscriber
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }
 
 const getSubscriberByEmail = `-- name: GetSubscriberByEmail :one
-SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at FROM subscribers WHERE lower(email) = lower($1)
+SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub FROM subscribers WHERE lower(email) = lower($1)
 `
 
 func (q *Queries) GetSubscriberByEmail(ctx context.Context, email string) (Subscriber, error) {
@@ -501,12 +506,35 @@ func (q *Queries) GetSubscriberByEmail(ctx context.Context, email string) (Subsc
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
+	)
+	return i, err
+}
+
+const getSubscriberByKeycloakSub = `-- name: GetSubscriberByKeycloakSub :one
+SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub FROM subscribers WHERE keycloak_sub = $1
+`
+
+func (q *Queries) GetSubscriberByKeycloakSub(ctx context.Context, keycloakSub *string) (Subscriber, error) {
+	row := q.db.QueryRow(ctx, getSubscriberByKeycloakSub, keycloakSub)
+	var i Subscriber
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.MemberNumber,
+		&i.City,
+		&i.Lang,
+		&i.ListmonkSubscriberID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }
 
 const getSubscriberByListmonkID = `-- name: GetSubscriberByListmonkID :one
-SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at FROM subscribers WHERE listmonk_subscriber_id = $1
+SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub FROM subscribers WHERE listmonk_subscriber_id = $1
 `
 
 func (q *Queries) GetSubscriberByListmonkID(ctx context.Context, listmonkSubscriberID *int32) (Subscriber, error) {
@@ -522,12 +550,13 @@ func (q *Queries) GetSubscriberByListmonkID(ctx context.Context, listmonkSubscri
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }
 
 const getSubscriberByMemberNumber = `-- name: GetSubscriberByMemberNumber :one
-SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at FROM subscribers WHERE member_number = $1
+SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub FROM subscribers WHERE member_number = $1
 `
 
 func (q *Queries) GetSubscriberByMemberNumber(ctx context.Context, memberNumber *int32) (Subscriber, error) {
@@ -543,6 +572,7 @@ func (q *Queries) GetSubscriberByMemberNumber(ctx context.Context, memberNumber 
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }
@@ -1010,7 +1040,7 @@ func (q *Queries) ListMemberSubscriptions(ctx context.Context) ([]Subscription, 
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at FROM subscribers WHERE member_number IS NOT NULL ORDER BY member_number
+SELECT id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub FROM subscribers WHERE member_number IS NOT NULL ORDER BY member_number
 `
 
 func (q *Queries) ListMembers(ctx context.Context) ([]Subscriber, error) {
@@ -1032,6 +1062,7 @@ func (q *Queries) ListMembers(ctx context.Context) ([]Subscriber, error) {
 			&i.ListmonkSubscriberID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.KeycloakSub,
 		); err != nil {
 			return nil, err
 		}
@@ -1069,6 +1100,57 @@ func (q *Queries) ListMissingListmonkLists(ctx context.Context, seenListmonkIds 
 	for rows.Next() {
 		var i ListMissingListmonkListsRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.ListmonkID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyLists = `-- name: ListMyLists :many
+SELECT
+    list.id,
+    list.name,
+    list.description,
+    list.visibility,
+    subscription.status
+FROM newsletter_lists AS list
+LEFT JOIN subscriptions AS subscription
+    ON subscription.list_id = list.id AND subscription.subscriber_id = $1
+WHERE list.deleted_at IS NULL
+  AND (list.visibility IN ('members', 'public') OR subscription.status = 'subscribed')
+ORDER BY list.name, list.id
+`
+
+type ListMyListsRow struct {
+	ID          pgtype.UUID `json:"id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Visibility  string      `json:"visibility"`
+	Status      *string     `json:"status"`
+}
+
+// GET /me/lists: active lists a member may see (members and public), plus
+// any list they are subscribed to, with their own status (NULL: no row).
+func (q *Queries) ListMyLists(ctx context.Context, subscriberID pgtype.UUID) ([]ListMyListsRow, error) {
+	rows, err := q.db.Query(ctx, listMyLists, subscriberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMyListsRow
+	for rows.Next() {
+		var i ListMyListsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Visibility,
+			&i.Status,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1530,9 +1612,10 @@ SET email = $1,
     member_number = $3,
     city = $4,
     lang = $5,
+    keycloak_sub = $6,
     updated_at = now()
-WHERE id = $6
-RETURNING id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at
+WHERE id = $7
+RETURNING id, email, name, member_number, city, lang, listmonk_subscriber_id, created_at, updated_at, keycloak_sub
 `
 
 type SetMemberFieldsParams struct {
@@ -1541,6 +1624,7 @@ type SetMemberFieldsParams struct {
 	MemberNumber *int32      `json:"member_number"`
 	City         *string     `json:"city"`
 	Lang         *string     `json:"lang"`
+	KeycloakSub  *string     `json:"keycloak_sub"`
 	ID           pgtype.UUID `json:"id"`
 }
 
@@ -1552,6 +1636,7 @@ func (q *Queries) SetMemberFields(ctx context.Context, arg SetMemberFieldsParams
 		arg.MemberNumber,
 		arg.City,
 		arg.Lang,
+		arg.KeycloakSub,
 		arg.ID,
 	)
 	var i Subscriber
@@ -1565,6 +1650,7 @@ func (q *Queries) SetMemberFields(ctx context.Context, arg SetMemberFieldsParams
 		&i.ListmonkSubscriberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KeycloakSub,
 	)
 	return i, err
 }

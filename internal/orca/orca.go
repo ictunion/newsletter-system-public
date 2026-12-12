@@ -1,5 +1,5 @@
 // Package orca is a client for orca's newsletter sync endpoint, used by the
-// daily reconciliation (docs/architecture.md, "orca reconciliation").
+// daily reconciliation.
 package orca
 
 import (

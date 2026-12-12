@@ -71,6 +71,7 @@ type Subscriber struct {
 	ListmonkSubscriberID *int32      `json:"listmonk_subscriber_id"`
 	CreatedAt            time.Time   `json:"created_at"`
 	UpdatedAt            time.Time   `json:"updated_at"`
+	KeycloakSub          *string     `json:"keycloak_sub"`
 }
 
 type Subscription struct {

@@ -121,7 +121,7 @@ func TestUpdateMember(t *testing.T) {
 	service := members.Service{PushEnabled: true}
 	insertList(t, pool, "Dílna", 13, false)
 	serve(t, CreateMember(pool, service), http.MethodPost, janBody, nil)
-	serve(t, CreateMember(pool, service), http.MethodPost, strings.NewReplacer(`834`, `835`, `jan@`, `eva@`).Replace(janBody), nil)
+	serve(t, CreateMember(pool, service), http.MethodPost, strings.NewReplacer(`834`, `835`, `jan@`, `eva@`, `null}`, `null,"keycloak_sub":"eva-sub"}`).Replace(janBody), nil)
 	update := UpdateMember(pool, service)
 	path := map[string]string{"member_number": "834"}
 
@@ -137,6 +137,7 @@ func TestUpdateMember(t *testing.T) {
 	}{
 		{"unknown member", "999", `{"email":"x@example.com","name":"X Y","lang":"cs"}`, http.StatusNotFound},
 		{"email of another member", "834", `{"email":"EVA@example.com","name":"Jan Novák","lang":"cs"}`, http.StatusConflict},
+		{"keycloak_sub of another member", "834", `{"email":"jan@example.com","name":"Jan Novák","lang":"cs","keycloak_sub":"eva-sub"}`, http.StatusConflict},
 		{"member_number in body", "834", janBody, http.StatusBadRequest},
 		{"bad member_number", "abc", `{}`, http.StatusBadRequest},
 	}

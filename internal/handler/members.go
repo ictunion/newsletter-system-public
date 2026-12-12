@@ -25,6 +25,9 @@ type memberFieldsRequest struct {
 	Lang string  `json:"lang"`
 	// orca's workplaces.newsletter_id: the Listmonk ID of the workplace list.
 	WorkplaceNewsletterID *int32 `json:"workplace_newsletter_id"`
+	// The member's own Keycloak account (the token's sub), so they can use
+	// the /me routes. Null when they have none.
+	KeycloakSub *string `json:"keycloak_sub"`
 }
 
 // createMemberRequest is the body of POST /members.
@@ -40,6 +43,7 @@ type subscriberResponse struct {
 	MemberNumber         *int32             `json:"member_number"`
 	City                 *string            `json:"city"`
 	Lang                 *string            `json:"lang"`
+	KeycloakSub          *string            `json:"keycloak_sub"`
 	ListmonkSubscriberID *int32             `json:"listmonk_subscriber_id"`
 	CreatedAt            time.Time          `json:"created_at"`
 	UpdatedAt            time.Time          `json:"updated_at"`
@@ -95,7 +99,7 @@ func CreateMember(pool *pgxpool.Pool, service members.Service) http.HandlerFunc 
 // UpdateMember handles PUT /members/{member_number} (flow 2).
 //
 // @Summary      Update a member
-// @Description  Requires the update-newsletter-members role. Called by orca when a member's workplace, city, email, name or lang change. Updates the member and their rule and workplace lists, and returns the updated member. 409 when another subscriber has the email.
+// @Description  Requires the update-newsletter-members role. Called by orca when a member's workplace, city, email, name or lang change. Updates the member and their rule and workplace lists, and returns the updated member. 409 when another subscriber has the email or another member the keycloak_sub.
 // @Tags         members
 // @Security     BearerAuth
 // @Accept       json
@@ -145,6 +149,9 @@ func saveMember(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, memb
 	case errors.Is(err, members.ErrEmailTaken):
 		log.Printf("member %d: email already used by another subscriber", member.MemberNumber)
 		writeError(w, http.StatusConflict, "email already used by another subscriber")
+		return
+	case errors.Is(err, members.ErrKeycloakSubTaken):
+		writeError(w, http.StatusConflict, "keycloak_sub already used by another member")
 		return
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "failed to save member")
@@ -273,7 +280,7 @@ func loadSubscriber(ctx context.Context, queries *db.Queries, subscriber db.Subs
 	}
 	response := subscriberResponse{
 		ID: subscriber.ID, Email: subscriber.Email, Name: subscriber.Name, MemberNumber: subscriber.MemberNumber,
-		City: subscriber.City, Lang: subscriber.Lang,
+		City: subscriber.City, Lang: subscriber.Lang, KeycloakSub: subscriber.KeycloakSub,
 		ListmonkSubscriberID: subscriber.ListmonkSubscriberID, CreatedAt: subscriber.CreatedAt, UpdatedAt: subscriber.UpdatedAt,
 		Subscriptions: make([]subscriptionItem, 0, len(rows)),
 	}
@@ -298,6 +305,7 @@ func validMember(w http.ResponseWriter, memberNumber int32, body memberFieldsReq
 	member, err := members.Normalize(members.Member{
 		MemberNumber: memberNumber, Email: body.Email, Name: body.Name,
 		City: body.City, Lang: body.Lang, WorkplaceNewsletterID: body.WorkplaceNewsletterID,
+		KeycloakSub: body.KeycloakSub,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
