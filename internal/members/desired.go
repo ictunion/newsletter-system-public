@@ -22,6 +22,8 @@ type Member struct {
 	City                  *string `json:"city"`
 	Lang                  string  `json:"lang"`
 	WorkplaceNewsletterID *int32  `json:"workplace_newsletter_id"`
+	// The member's own Keycloak account (the token's sub), for /me routes.
+	KeycloakSub *string `json:"keycloak_sub"`
 }
 
 // Subscription sources set by DesiredLists (subscriptions.source).

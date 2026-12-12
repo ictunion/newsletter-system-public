@@ -20,6 +20,8 @@ var (
 	ErrNotFound = errors.New("member not found")
 	// ErrEmailTaken: another subscriber already has that email.
 	ErrEmailTaken = errors.New("email already used by another subscriber")
+	// ErrKeycloakSubTaken: another member already has that Keycloak account.
+	ErrKeycloakSubTaken = errors.New("keycloak_sub already used by another member")
 	// ErrListNotFound: no such list, or (for AddToList) it is deleted.
 	ErrListNotFound = errors.New("list not found")
 	// ErrRuleNotFound: the rule a subscription_add came from was deleted.
@@ -69,11 +71,11 @@ func (s Service) Create(ctx context.Context, queries *db.Queries, member Member)
 		params := setParams(pgtype.UUID{}, member)
 		subscriber, err = queries.CreateMember(ctx, db.CreateMemberParams{
 			Email: params.Email, Name: params.Name, MemberNumber: params.MemberNumber,
-			City: params.City, Lang: params.Lang,
+			City: params.City, Lang: params.Lang, KeycloakSub: params.KeycloakSub,
 		})
 	}
 	if err != nil {
-		return Result{}, emailTakenOr(err)
+		return Result{}, conflictOr(err)
 	}
 
 	unmatched, err := s.apply(ctx, queries, subscriber, member, true)
@@ -93,7 +95,7 @@ func (s Service) Update(ctx context.Context, queries *db.Queries, member Member)
 	fieldsChanged := !SameData(subscriber, member)
 	if fieldsChanged {
 		if subscriber, err = queries.SetMemberFields(ctx, setParams(subscriber.ID, member)); err != nil {
-			return Result{}, emailTakenOr(err)
+			return Result{}, conflictOr(err)
 		}
 	}
 	unmatched, err := s.apply(ctx, queries, subscriber, member, fieldsChanged)
@@ -196,6 +198,62 @@ func (s Service) RemoveFromList(ctx context.Context, queries *db.Queries, listID
 		return err
 	}
 	return s.push(ctx, queries, subscriber.ID)
+}
+
+// SelfSubscribe is a member joining a list themselves (PUT /me/lists/{id}).
+// Only active members or public lists; any other is ErrListNotFound. A
+// missing row becomes a 'self' subscription; an unsubscribed or removed row
+// is revived (keeping its source). An already subscribed row changes nothing.
+func (s Service) SelfSubscribe(ctx context.Context, queries *db.Queries, subscriberID, listID pgtype.UUID) error {
+	list, err := queries.GetList(ctx, listID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (list.DeletedAt.Valid || list.Visibility == "private")) {
+		return ErrListNotFound
+	}
+	if err != nil {
+		return err
+	}
+	row, err := queries.GetSubscription(ctx, db.GetSubscriptionParams{SubscriberID: subscriberID, ListID: listID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		_, err = queries.InsertSubscription(ctx, db.InsertSubscriptionParams{
+			SubscriberID: subscriberID, ListID: listID, Status: "subscribed", Source: "self",
+		})
+	case err != nil:
+		return err
+	case row.Status == "subscribed":
+		return nil
+	default:
+		err = queries.SetSubscriptionStatus(ctx, db.SetSubscriptionStatusParams{SubscriberID: subscriberID, ListID: listID, Status: "subscribed"})
+	}
+	if err != nil {
+		return err
+	}
+	return s.push(ctx, queries, subscriberID)
+}
+
+// SelfUnsubscribe is a member leaving a list themselves (DELETE
+// /me/lists/{id}): a 'subscribed' row becomes 'unsubscribed', which nothing
+// but the member revives. Works on any active list they are on, private
+// included. An unsubscribed, removed or missing row changes nothing.
+func (s Service) SelfUnsubscribe(ctx context.Context, queries *db.Queries, subscriberID, listID pgtype.UUID) error {
+	list, err := queries.GetList(ctx, listID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && list.DeletedAt.Valid) {
+		return ErrListNotFound
+	}
+	if err != nil {
+		return err
+	}
+	row, err := queries.GetSubscription(ctx, db.GetSubscriptionParams{SubscriberID: subscriberID, ListID: listID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.Status != "subscribed") {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := queries.SetSubscriptionStatus(ctx, db.SetSubscriptionStatusParams{SubscriberID: subscriberID, ListID: listID, Status: "unsubscribed"}); err != nil {
+		return err
+	}
+	return s.push(ctx, queries, subscriberID)
 }
 
 // AddAutomatic is one subscription_add from the reconciliation: give the
@@ -319,6 +377,7 @@ func setParams(id pgtype.UUID, member Member) db.SetMemberFieldsParams {
 		MemberNumber: &member.MemberNumber,
 		City:         member.City,
 		Lang:         &member.Lang,
+		KeycloakSub:  member.KeycloakSub,
 	}
 }
 
@@ -329,13 +388,8 @@ func Normalize(member Member) (Member, error) {
 	member.Email = strings.TrimSpace(member.Email)
 	member.Name = strings.TrimSpace(member.Name)
 	member.Lang = strings.TrimSpace(member.Lang)
-	if member.City != nil {
-		if city := strings.TrimSpace(*member.City); city != "" {
-			member.City = &city
-		} else {
-			member.City = nil
-		}
-	}
+	member.City = trimmedOrNil(member.City)
+	member.KeycloakSub = trimmedOrNil(member.KeycloakSub)
 	switch address, err := mail.ParseAddress(member.Email); {
 	case member.MemberNumber <= 0:
 		return member, errors.New("member_number must be a positive integer")
@@ -347,23 +401,41 @@ func Normalize(member Member) (Member, error) {
 	return member, nil
 }
 
+// trimmedOrNil trims s; an empty value becomes nil.
+func trimmedOrNil(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	if trimmed := strings.TrimSpace(*s); trimmed != "" {
+		return &trimmed
+	}
+	return nil
+}
+
 // SameData reports whether the subscriber already stores member's data
-// (email, name, city, lang).
+// (email, name, city, lang, keycloak_sub).
 func SameData(subscriber db.Subscriber, member Member) bool {
 	params := setParams(subscriber.ID, member)
 	return subscriber.Email == params.Email && subscriber.Name == params.Name &&
-		equal(subscriber.City, params.City) && equal(subscriber.Lang, params.Lang)
+		equal(subscriber.City, params.City) && equal(subscriber.Lang, params.Lang) &&
+		equal(subscriber.KeycloakSub, params.KeycloakSub)
 }
 
 func equal(a, b *string) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// emailTakenOr maps a unique violation on the email index to ErrEmailTaken.
-func emailTakenOr(err error) error {
+// conflictOr maps a unique violation on the email index to ErrEmailTaken
+// and on keycloak_sub to ErrKeycloakSubTaken.
+func conflictOr(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.ConstraintName == "subscribers_lower_email_idx" {
-		return ErrEmailTaken
+	if errors.As(err, &pgErr) {
+		switch pgErr.ConstraintName {
+		case "subscribers_lower_email_idx":
+			return ErrEmailTaken
+		case "subscribers_keycloak_sub_key":
+			return ErrKeycloakSubTaken
+		}
 	}
 	return err
 }

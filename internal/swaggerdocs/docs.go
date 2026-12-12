@@ -965,6 +965,184 @@ const docTemplate = `{
                 }
             }
         },
+        "/me/lists": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Any valid token; the caller is the member linked to the token's sub. Their Listmonk memberships are imported first, so opt-outs made there show. Every active members and public list, plus any other list the member is subscribed to, with the member's own status (null: never on it), ordered by name. 404 when no member is linked to the token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "List my newsletters",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.myListsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/me/lists/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Any valid token; the caller is the member linked to the token's sub. Their Listmonk memberships are imported first, so opt-outs made there show. Subscribes the member to an active members or public list, also after they unsubscribed or were removed. No approval. 404 when no member is linked to the token, or for a missing, deleted or private list.",
+                "tags": [
+                    "me"
+                ],
+                "summary": "Subscribe myself to a list",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "List ID (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Any valid token; the caller is the member linked to the token's sub. Their Listmonk memberships are imported first, so opt-outs made there show. Sets the member's subscription to unsubscribed, on any active list, private included; rules and admins never re-add it. A member who is not subscribed is left as is. 404 when no member is linked to the token, or for a missing or deleted list.",
+                "tags": [
+                    "me"
+                ],
+                "summary": "Unsubscribe myself from a list",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "List ID (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/members": {
             "post": {
                 "security": [
@@ -1121,7 +1299,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Requires the update-newsletter-members role. Called by orca when a member's workplace, city, email, name or lang change. Updates the member and their rule and workplace lists, and returns the updated member. 409 when another subscriber has the email.",
+                "description": "Requires the update-newsletter-members role. Called by orca when a member's workplace, city, email, name or lang change. Updates the member and their rule and workplace lists, and returns the updated member. 409 when another subscriber has the email or another member the keycloak_sub.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1929,6 +2107,10 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "keycloak_sub": {
+                    "description": "The member's own Keycloak account (the token's sub), so they can use\nthe /me routes. Null when they have none.",
+                    "type": "string"
+                },
                 "lang": {
                     "type": "string"
                 },
@@ -2146,6 +2328,10 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "keycloak_sub": {
+                    "description": "The member's own Keycloak account (the token's sub), so they can use\nthe /me routes. Null when they have none.",
+                    "type": "string"
+                },
                 "lang": {
                     "type": "string"
                 },
@@ -2175,6 +2361,9 @@ const docTemplate = `{
                     "type": "string",
                     "format": "uuid"
                 },
+                "keycloak_sub": {
+                    "type": "string"
+                },
                 "lang": {
                     "type": "string"
                 },
@@ -2199,6 +2388,49 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.myListItem": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "The member's own status on the list; null when they were never on it.",
+                    "type": "string",
+                    "enum": [
+                        "subscribed",
+                        "unsubscribed",
+                        "removed"
+                    ]
+                },
+                "visibility": {
+                    "type": "string",
+                    "enum": [
+                        "private",
+                        "members",
+                        "public"
+                    ]
+                }
+            }
+        },
+        "handler.myListsResponse": {
+            "type": "object",
+            "properties": {
+                "lists": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.myListItem"
+                    }
                 }
             }
         },
@@ -2287,6 +2519,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "format": "uuid"
+                },
+                "keycloak_sub": {
+                    "type": "string"
                 },
                 "lang": {
                     "type": "string"

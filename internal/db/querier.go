@@ -54,6 +54,7 @@ type Querier interface {
 	GetList(ctx context.Context, id pgtype.UUID) (NewsletterList, error)
 	GetSubscriber(ctx context.Context, id pgtype.UUID) (Subscriber, error)
 	GetSubscriberByEmail(ctx context.Context, email string) (Subscriber, error)
+	GetSubscriberByKeycloakSub(ctx context.Context, keycloakSub *string) (Subscriber, error)
 	GetSubscriberByListmonkID(ctx context.Context, listmonkSubscriberID *int32) (Subscriber, error)
 	GetSubscriberByMemberNumber(ctx context.Context, memberNumber *int32) (Subscriber, error)
 	GetSubscription(ctx context.Context, arg GetSubscriptionParams) (Subscription, error)
@@ -85,6 +86,9 @@ type Querier interface {
 	ListMembers(ctx context.Context) ([]Subscriber, error)
 	// Active Listmonk-linked lists that Listmonk no longer returned.
 	ListMissingListmonkLists(ctx context.Context, seenListmonkIds []int32) ([]ListMissingListmonkListsRow, error)
+	// GET /me/lists: active lists a member may see (members and public), plus
+	// any list they are subscribed to, with their own status (NULL: no row).
+	ListMyLists(ctx context.Context, subscriberID pgtype.UUID) ([]ListMyListsRow, error)
 	// GET /lists: every list with our subscription counts per status. Deleted
 	// lists only with include_deleted. id narrows it to one list (PUT /lists/{id}
 	// returns the updated list in the same shape).

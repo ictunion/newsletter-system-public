@@ -61,6 +61,9 @@ var auditRoutes = map[string]auditAction{
 	"DELETE /members/{member_number}": {AuditCategoryMembers, "delete_member"},
 	"DELETE /subscribers/{id}":        {AuditCategoryMembers, "delete_subscriber"},
 
+	"PUT /me/lists/{id}":    {AuditCategoryLists, "self_subscribe"},
+	"DELETE /me/lists/{id}": {AuditCategoryLists, "self_unsubscribe"},
+
 	"POST /jobs/{id}/retry": {AuditCategoryJobs, "retry_job"},
 
 	"POST /changes/{id}/approve": {AuditCategoryChanges, "approve_change"},

@@ -223,6 +223,52 @@ func TestPush_Linked(t *testing.T) {
 	}
 }
 
+// A member who opted out in Listmonk and re-joined via /me is re-added: the
+// opt-out we already imported no longer wins over our newer row.
+func TestPush_RejoinAfterImportedOptOut(t *testing.T) {
+	f := setup(t, 1)
+	f.rule(t, 1)
+	subscriber := f.createMember(t, "jan@example.com")
+	f.worker.RunDue(context.Background())
+	id := f.listmonkID(t, subscriber.ID)
+
+	f.fake.Mu.Lock()
+	f.fake.Subscribers[id].Lists[0].SubscriptionStatus = "unsubscribed"
+	f.fake.Mu.Unlock()
+	f.push(t, subscriber.ID)
+	if got := f.states(t, subscriber.ID); got[1] != "unsubscribed" {
+		t.Fatalf("opt-out not imported: %v", got)
+	}
+
+	if _, err := f.pool.Exec(context.Background(), `UPDATE newsletter_lists SET visibility = 'members'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := (members.Service{PushEnabled: true}).SelfSubscribe(context.Background(), f.queries, subscriber.ID, f.lists[1]); err != nil {
+		t.Fatal(err)
+	}
+	f.worker.RunDue(context.Background())
+
+	if got := f.states(t, subscriber.ID); got[1] != "subscribed" {
+		t.Errorf("our rows = %v, want re-join kept", got)
+	}
+	if got := f.fake.Memberships(id); got[1] != "confirmed" {
+		t.Errorf("listmonk = %v, want re-added", got)
+	}
+
+	// Opting out in Listmonk again, before any subscription sync, still wins:
+	// the push recorded the re-add, so this opt-out is a new one.
+	f.fake.Mu.Lock()
+	f.fake.Subscribers[id].Lists[0].SubscriptionStatus = "unsubscribed"
+	f.fake.Mu.Unlock()
+	f.push(t, subscriber.ID)
+	if got := f.states(t, subscriber.ID); got[1] != "unsubscribed" {
+		t.Errorf("our rows = %v, want the second opt-out imported", got)
+	}
+	if got := f.fake.Memberships(id); got[1] != "unsubscribed" {
+		t.Errorf("listmonk = %v, want the opt-out kept", got)
+	}
+}
+
 func TestFailures_BackoffToDead_AndRetryDelays(t *testing.T) {
 	f := setup(t, 1)
 	f.createMember(t, "jan@example.com")

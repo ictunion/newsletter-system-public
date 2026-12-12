@@ -23,7 +23,7 @@ import (
 func TestRouteRoles(t *testing.T) {
 	provider := keycloaktest.New(t)
 	api := http.NewServeMux()
-	registerRoutes(api, context.Background(), provider.Provider, dbtest.Pool(t), handler.Syncs{}, members.Service{})
+	registerRoutes(api, context.Background(), provider.Provider, dbtest.Pool(t), handler.Syncs{}, members.Service{}, nil)
 
 	allRoles := []keycloak.Role{keycloak.RoleViewAuditLogs, keycloak.RoleViewNewsletters, keycloak.RoleManageNewsletters, keycloak.RoleUpdateNewsletterMembers, keycloak.RoleManageRules}
 	token := func(roles ...keycloak.Role) string {
@@ -95,5 +95,39 @@ func TestRouteRoles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSelfServiceRoutes checks the /me routes need a token but no role.
+func TestSelfServiceRoutes(t *testing.T) {
+	provider := keycloaktest.New(t)
+	api := http.NewServeMux()
+	registerRoutes(api, context.Background(), provider.Provider, dbtest.Pool(t), handler.Syncs{}, members.Service{}, nil)
+	token := provider.SignToken(t, keycloak.Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: "some-member"}})
+
+	const someID = "00000000-0000-0000-0000-000000000000"
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/me/lists"},
+		{http.MethodPut, "/me/lists/" + someID},
+		{http.MethodDelete, "/me/lists/" + someID},
+	} {
+		for _, tt := range []struct {
+			name, header string
+			want         int
+		}{
+			{"no token", "", http.StatusUnauthorized},
+			// Past auth, but no member has this sub.
+			{"token without roles", "Bearer " + token, http.StatusNotFound},
+		} {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(route.method, route.path, nil)
+			if tt.header != "" {
+				request.Header.Set("Authorization", tt.header)
+			}
+			api.ServeHTTP(recorder, request)
+			if recorder.Code != tt.want {
+				t.Errorf("%s %s, %s: status = %d, want %d", route.method, route.path, tt.name, recorder.Code, tt.want)
+			}
+		}
 	}
 }

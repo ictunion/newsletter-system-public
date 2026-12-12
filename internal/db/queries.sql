@@ -177,12 +177,15 @@ SELECT * FROM subscribers WHERE id = sqlc.arg(id);
 -- name: GetSubscriberByMemberNumber :one
 SELECT * FROM subscribers WHERE member_number = sqlc.arg(member_number);
 
+-- name: GetSubscriberByKeycloakSub :one
+SELECT * FROM subscribers WHERE keycloak_sub = sqlc.arg(keycloak_sub);
+
 -- name: GetSubscriberByEmail :one
 SELECT * FROM subscribers WHERE lower(email) = lower(sqlc.arg(email));
 
 -- name: CreateMember :one
-INSERT INTO subscribers (email, name, member_number, city, lang)
-VALUES (sqlc.arg(email), sqlc.arg(name), sqlc.arg(member_number), sqlc.narg(city), sqlc.arg(lang))
+INSERT INTO subscribers (email, name, member_number, city, lang, keycloak_sub)
+VALUES (sqlc.arg(email), sqlc.arg(name), sqlc.arg(member_number), sqlc.narg(city), sqlc.arg(lang), sqlc.narg(keycloak_sub))
 RETURNING *;
 
 -- name: SetMemberFields :one
@@ -193,6 +196,7 @@ SET email = sqlc.arg(email),
     member_number = sqlc.arg(member_number),
     city = sqlc.narg(city),
     lang = sqlc.arg(lang),
+    keycloak_sub = sqlc.narg(keycloak_sub),
     updated_at = now()
 WHERE id = sqlc.arg(id)
 RETURNING *;
@@ -257,6 +261,22 @@ DELETE FROM subscribers WHERE member_number = sqlc.arg(member_number) RETURNING 
 
 -- name: GetList :one
 SELECT * FROM newsletter_lists WHERE id = sqlc.arg(id);
+
+-- name: ListMyLists :many
+-- GET /me/lists: active lists a member may see (members and public), plus
+-- any list they are subscribed to, with their own status (NULL: no row).
+SELECT
+    list.id,
+    list.name,
+    list.description,
+    list.visibility,
+    subscription.status
+FROM newsletter_lists AS list
+LEFT JOIN subscriptions AS subscription
+    ON subscription.list_id = list.id AND subscription.subscriber_id = sqlc.arg(subscriber_id)
+WHERE list.deleted_at IS NULL
+  AND (list.visibility IN ('members', 'public') OR subscription.status = 'subscribed')
+ORDER BY list.name, list.id;
 
 -- name: GetSubscription :one
 SELECT * FROM subscriptions WHERE subscriber_id = sqlc.arg(subscriber_id) AND list_id = sqlc.arg(list_id);

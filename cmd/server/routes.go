@@ -9,13 +9,15 @@ import (
 	"github.com/kubik/newsletter-system/internal/db"
 	"github.com/kubik/newsletter-system/internal/handler"
 	"github.com/kubik/newsletter-system/internal/keycloak"
+	"github.com/kubik/newsletter-system/internal/listmonk"
 	"github.com/kubik/newsletter-system/internal/members"
 )
 
 // registerRoutes registers every API route behind its role (see
-// internal/keycloak.Role). Mutating routes also need an auditRoutes entry
+// internal/keycloak.Role). listmonkClient is nil when Listmonk is not
+// configured. Mutating routes also need an auditRoutes entry
 // in internal/handler/audit.go.
-func registerRoutes(api *http.ServeMux, appContext context.Context, provider *keycloak.Provider, pool *pgxpool.Pool, syncs handler.Syncs, memberService members.Service) {
+func registerRoutes(api *http.ServeMux, appContext context.Context, provider *keycloak.Provider, pool *pgxpool.Pool, syncs handler.Syncs, memberService members.Service, listmonkClient *listmonk.Client) {
 	queries := db.New(pool)
 	view := func(next http.HandlerFunc) http.HandlerFunc {
 		return handler.RequireRole(provider, keycloak.RoleViewNewsletters, next)
@@ -27,6 +29,13 @@ func registerRoutes(api *http.ServeMux, appContext context.Context, provider *ke
 	updateMembers := func(next http.HandlerFunc) http.HandlerFunc {
 		return handler.RequireRole(provider, keycloak.RoleUpdateNewsletterMembers, next)
 	}
+
+	// Member self-service: any valid token, scoped to the member whose
+	// keycloak_sub is the token's sub.
+	self := func(next http.HandlerFunc) http.HandlerFunc { return handler.RequireAuth(provider, next) }
+	api.HandleFunc("GET /me/lists", self(handler.ListMyLists(pool, listmonkClient)))
+	api.HandleFunc("PUT /me/lists/{id}", self(handler.SubscribeMe(pool, listmonkClient, memberService)))
+	api.HandleFunc("DELETE /me/lists/{id}", self(handler.UnsubscribeMe(pool, listmonkClient, memberService)))
 
 	api.HandleFunc("GET /audit-logs", handler.RequireRole(provider, keycloak.RoleViewAuditLogs, handler.ListAuditLogs(queries)))
 
