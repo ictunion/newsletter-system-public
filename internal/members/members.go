@@ -31,7 +31,7 @@ var (
 	ErrUnsubscribed = errors.New("member unsubscribed from the list")
 )
 
-// Service runs the member flows (docs/architecture.md, "orca calls")
+// Service runs the member flows (create, update, delete)
 // on a transaction-bound *db.Queries. PushEnabled is false when Listmonk is
 // not configured: then no provider jobs are enqueued.
 type Service struct {
