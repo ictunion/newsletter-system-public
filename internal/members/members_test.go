@@ -78,11 +78,11 @@ func TestApplyMember_WorkplaceMove(t *testing.T) {
 		t.Errorf("states = %v, want %v", got, want)
 	}
 
-	// Moving back does not revive the removed row.
-	if _, _, err := ApplyMember(ctx, queries, id, testMember(ptr[int32](13))); err != nil {
-		t.Fatal(err)
+	// Moving back revives the row the move removed.
+	if changed, _, err := ApplyMember(ctx, queries, id, testMember(ptr[int32](13))); err != nil || !changed {
+		t.Fatalf("changed = %v, err = %v", changed, err)
 	}
-	want = map[pgtype.UUID]string{lists[13]: "workplace/removed", lists[14]: "workplace/removed"}
+	want = map[pgtype.UUID]string{lists[13]: "workplace/subscribed", lists[14]: "workplace/removed"}
 	if got := subscriptionStates(t, queries, id); !maps.Equal(got, want) {
 		t.Errorf("after moving back: states = %v, want %v", got, want)
 	}
@@ -109,7 +109,9 @@ func TestApplyMember_LeavesNonAutomaticRowsAlone(t *testing.T) {
 		}
 	}
 	set(lists[1], "unsubscribed")
-	set(lists[2], "removed")
+	if err := (Service{}).RemoveFromList(ctx, queries, lists[2], testMember(nil).MemberNumber); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := queries.InsertSubscription(ctx, db.InsertSubscriptionParams{SubscriberID: id, ListID: lists[3], Status: "subscribed", Source: "manual"}); err != nil {
 		t.Fatal(err)
 	}

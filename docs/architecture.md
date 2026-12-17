@@ -27,7 +27,7 @@ One row per subscriber and list.
   - `subscribed`
   - `unsubscribed`: the person opted out themselves.
   - `removed`: an admin removed them, or their rule or workplace no longer applies.
-- `source` records how the row was first created:
+- `source` records how the row was created, except that an admin removal sets it to `manual` (see below):
   - `rule`: a subscription rule matched.
   - `workplace`: it is the member's workplace list.
   - `manual`: an admin added it, here or in the Listmonk UI.
@@ -37,7 +37,8 @@ One row per subscriber and list.
 Rows are never deleted, only given a new status. They disappear only when their subscriber is deleted. The provider worker relies on this to know what to remove in Listmonk.
 
 Who may change a row:
-- Rules and workplaces only create rows, or change their own `subscribed` rows to `removed`. They never revive an `unsubscribed` or `removed` row, and they never touch `manual` or `self` rows.
+- Rules and workplaces only create rows, change their own `subscribed` rows to `removed`, or revive their own `removed` rows (a member who leaves a workplace and later returns is re-added). They never revive an `unsubscribed` row, and they never touch `manual` or `self` rows.
+- An admin removal, here or in the Listmonk UI, sets the row to `removed` with `source = manual`, so rules and workplaces never re-add it.
 - An admin may re-add a `removed` row. Re-adding an `unsubscribed` row returns `409`, because that would override the person's own opt-out. Only the person can undo it.
 
 ### `subscription_rules`
@@ -56,7 +57,7 @@ Who may change a row:
 `members.DesiredLists` is a pure function. From a member, the rules and the lists, it computes the lists the member should be on: all matching rule lists plus the workplace list.
 
 `applyMember` compares that with the member's rows:
-- A desired list with no row is inserted as `subscribed`.
+- A desired list with no row is inserted as `subscribed`. A `rule` or `workplace` row in `removed` on a desired list is set back to `subscribed`, taking the desired source.
 - A `rule` or `workplace` row in `subscribed` that is no longer desired becomes `removed`.
 - Everything else is left alone.
 - If anything changed, a `push_subscriber` job is queued.
@@ -126,7 +127,7 @@ For each linked list it reads every Listmonk subscriber. It skips anyone with a 
 2. **Membership in Listmonk with no row here:** insert it as `manual`.
 3. **Unsubscribed in Listmonk, or blocklisted:** set our row to `unsubscribed`. No approval is needed.
 4. **Subscribed in Listmonk, our row `removed`:** an admin re-added them in the Listmonk UI, so set it to `subscribed`.
-5. **Our row `subscribed`, membership missing in Listmonk:** set it to `removed`.
+5. **Our row `subscribed`, membership missing in Listmonk:** an admin removed them in the Listmonk UI, so set it to `removed` with `source = manual`.
 6. Always store `listmonk_status`.
 
 ### orca reconciliation (daily and at startup, only with orca configured)
@@ -139,7 +140,7 @@ It pulls every active member from orca's `GET /sync/newsletter/members` and rais
 | `member_removed` | here, not in orca (for example a lost `DELETE`) | runs the `DELETE` flow |
 | `subscription_add` / `subscription_remove` | member data matches, but the rule or workplace lists differ (after a rule edit or a lost workplace change) | changes that one row as `applyMember` would |
 
-Rows in `unsubscribed`, `removed`, `manual` or `self` are never proposed. orca members that fail validation are logged and skipped, and they never count as removed.
+Rows in `unsubscribed`, `manual` or `self` are never proposed, and neither are admin removals (they are `manual`). orca members that fail validation are logged and skipped, and they never count as removed.
 
 ## Listmonk behavior we rely on
 

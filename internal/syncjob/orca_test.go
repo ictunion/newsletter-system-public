@@ -172,6 +172,26 @@ func TestRunOrcaReconciliation(t *testing.T) {
 	if got := summary(pendingChanges(t, pool)); slices.Contains(got, "member_updated 2") {
 		t.Errorf("stale change kept: %v", got)
 	}
+
+	// A rule row removed by automation is proposed again; an admin removal is not.
+	one, err := queries.GetSubscriberByMemberNumber(ctx, new(int32(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queries.SetSubscriptionStatus(ctx, db.SetSubscriptionStatusParams{SubscriberID: one.ID, ListID: listID[1], Status: "removed"}); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if got := summary(pendingChanges(t, pool)); !slices.Contains(got, "subscription_add 1 list1") {
+		t.Errorf("automatic removal not proposed for revival: %v", got)
+	}
+	if err := queries.RemoveSubscriptionManually(ctx, db.RemoveSubscriptionManuallyParams{SubscriberID: one.ID, ListID: listID[1]}); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if got := summary(pendingChanges(t, pool)); slices.Contains(got, "subscription_add 1 list1") {
+		t.Errorf("admin removal proposed for revival: %v", got)
+	}
 }
 
 func TestRunOrcaReconciliation_Unauthorized(t *testing.T) {

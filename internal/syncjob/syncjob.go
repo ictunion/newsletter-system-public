@@ -125,7 +125,7 @@ func RunListmonkListSync(ctx context.Context, pool *pgxpool.Pool, client *listmo
 // find ours by Listmonk ID, then by email (and link), else create a
 // non-member; then import their memberships (worker.ImportMemberships with
 // step 4). Finally our 'subscribed' rows missing from Listmonk become
-// 'removed' (step 5). Subscribers with a push job (pending or dead) are
+// 'manual' 'removed' rows (step 5), an admin removal. Subscribers with a push job (pending or dead) are
 // skipped, since our unsent change wins, and so are Listmonk subscribers
 // with a delete job, since we already deleted them. Steps 4 and 5 skip rows
 // changed after the fetch began: they are newer than what was fetched.
@@ -198,7 +198,8 @@ func RunListmonkSubscriptionImport(ctx context.Context, pool *pgxpool.Pool, clie
 				if members[list.ID][row.ListmonkSubscriberID] || slices.Contains(pushJobs, row.ID) {
 					continue
 				}
-				if err := queries.SetSubscriptionStatus(ctx, db.SetSubscriptionStatusParams{SubscriberID: row.ID, ListID: list.ID, Status: "removed"}); err != nil {
+				// An admin removed them in the Listmonk UI: automation must not re-add them.
+				if err := queries.RemoveSubscriptionManually(ctx, db.RemoveSubscriptionManuallyParams{SubscriberID: row.ID, ListID: list.ID}); err != nil {
 					return len(subscribers), changes, err
 				}
 				changes++

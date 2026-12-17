@@ -103,7 +103,7 @@ func TestRunListmonkSubscriptionImport(t *testing.T) {
 		{"Listmonk UI add becomes manual; unknown list 99 ignored", uiAdd, map[int32]string{1: "rule/subscribed", 2: "manual/subscribed"}},
 		{"opt-out becomes unsubscribed", optOut, map[int32]string{1: "rule/unsubscribed"}},
 		{"re-add in Listmonk revives removed", reAdd, map[int32]string{1: "rule/subscribed"}},
-		{"missing in Listmonk becomes removed", removal, map[int32]string{1: "rule/subscribed", 3: "rule/removed"}},
+		{"missing in Listmonk becomes removed", removal, map[int32]string{1: "rule/subscribed", 3: "manual/removed"}},
 		{"blocklisted becomes unsubscribed", blocklisted, map[int32]string{1: "rule/unsubscribed", 2: "rule/unsubscribed"}},
 		{"pending push skipped", pending, map[int32]string{1: "rule/subscribed", 3: "rule/subscribed"}},
 		{"unlinked member matched by email", unlinked, map[int32]string{1: "rule/subscribed", 2: "manual/unsubscribed"}},
