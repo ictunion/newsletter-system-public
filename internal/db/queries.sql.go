@@ -605,7 +605,12 @@ func (q *Queries) GetSubscription(ctx context.Context, arg GetSubscriptionParams
 const insertSubscription = `-- name: InsertSubscription :execrows
 INSERT INTO subscriptions (subscriber_id, list_id, status, source, rule_id)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (subscriber_id, list_id) DO NOTHING
+ON CONFLICT (subscriber_id, list_id) DO UPDATE
+SET status = EXCLUDED.status, source = EXCLUDED.source, rule_id = EXCLUDED.rule_id, updated_at = now()
+WHERE subscriptions.status = 'removed'
+  AND subscriptions.source IN ('rule', 'workplace')
+  AND EXCLUDED.status = 'subscribed'
+  AND EXCLUDED.source IN ('rule', 'workplace')
 `
 
 type InsertSubscriptionParams struct {
@@ -616,7 +621,10 @@ type InsertSubscriptionParams struct {
 	RuleID       pgtype.UUID `json:"rule_id"`
 }
 
-// Creates a row only; an existing row for the list is left alone.
+// Creates a row; an existing row for the list is left alone, except that a
+// subscribed rule or workplace insert revives a rule or workplace 'removed'
+// row (taking its source and rule): automation may undo its own removal,
+// never an admin's (see RemoveSubscriptionManually).
 func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscriptionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertSubscription,
 		arg.SubscriberID,
@@ -1531,6 +1539,24 @@ func (q *Queries) RaisePendingChange(ctx context.Context, arg RaisePendingChange
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const removeSubscriptionManually = `-- name: RemoveSubscriptionManually :exec
+UPDATE subscriptions
+SET status = 'removed', source = 'manual', rule_id = NULL, updated_at = now()
+WHERE subscriber_id = $1 AND list_id = $2
+`
+
+type RemoveSubscriptionManuallyParams struct {
+	SubscriberID pgtype.UUID `json:"subscriber_id"`
+	ListID       pgtype.UUID `json:"list_id"`
+}
+
+// An admin's removal (here or in the Listmonk UI): the row becomes a
+// 'manual' 'removed' row, which automation never revives.
+func (q *Queries) RemoveSubscriptionManually(ctx context.Context, arg RemoveSubscriptionManuallyParams) error {
+	_, err := q.db.Exec(ctx, removeSubscriptionManually, arg.SubscriberID, arg.ListID)
+	return err
 }
 
 const retryJob = `-- name: RetryJob :one

@@ -223,10 +223,25 @@ WHERE subscription.subscriber_id = sqlc.arg(subscriber_id)
 ORDER BY list.name, list.id;
 
 -- name: InsertSubscription :execrows
--- Creates a row only; an existing row for the list is left alone.
+-- Creates a row; an existing row for the list is left alone, except that a
+-- subscribed rule or workplace insert revives a rule or workplace 'removed'
+-- row (taking its source and rule): automation may undo its own removal,
+-- never an admin's (see RemoveSubscriptionManually).
 INSERT INTO subscriptions (subscriber_id, list_id, status, source, rule_id)
 VALUES (sqlc.arg(subscriber_id), sqlc.arg(list_id), sqlc.arg(status), sqlc.arg(source), sqlc.narg(rule_id))
-ON CONFLICT (subscriber_id, list_id) DO NOTHING;
+ON CONFLICT (subscriber_id, list_id) DO UPDATE
+SET status = EXCLUDED.status, source = EXCLUDED.source, rule_id = EXCLUDED.rule_id, updated_at = now()
+WHERE subscriptions.status = 'removed'
+  AND subscriptions.source IN ('rule', 'workplace')
+  AND EXCLUDED.status = 'subscribed'
+  AND EXCLUDED.source IN ('rule', 'workplace');
+
+-- name: RemoveSubscriptionManually :exec
+-- An admin's removal (here or in the Listmonk UI): the row becomes a
+-- 'manual' 'removed' row, which automation never revives.
+UPDATE subscriptions
+SET status = 'removed', source = 'manual', rule_id = NULL, updated_at = now()
+WHERE subscriber_id = sqlc.arg(subscriber_id) AND list_id = sqlc.arg(list_id);
 
 -- name: SetSubscriptionStatus :exec
 UPDATE subscriptions

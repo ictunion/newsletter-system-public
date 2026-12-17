@@ -21,7 +21,7 @@ func TestListMemberAssignment(t *testing.T) {
 	listC := insertList(t, pool, "C", 3, false)
 	deleted := insertList(t, pool, "Old", 4, true)
 	serve(t, CreateMember(pool, service), http.MethodPost, janBody, nil)
-	// B: removed rule row (an admin removed it earlier). C: the member opted out.
+	// B: removed rule row (its rule stopped applying). C: the member opted out.
 	mustExec(t, pool, `INSERT INTO subscriptions (subscriber_id, list_id, status, source)
 		SELECT id, $1, 'removed', 'rule' FROM subscribers`, listB)
 	mustExec(t, pool, `INSERT INTO subscriptions (subscriber_id, list_id, status, source)

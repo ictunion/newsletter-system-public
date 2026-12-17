@@ -58,7 +58,10 @@ type Querier interface {
 	GetSubscriberByListmonkID(ctx context.Context, listmonkSubscriberID *int32) (Subscriber, error)
 	GetSubscriberByMemberNumber(ctx context.Context, memberNumber *int32) (Subscriber, error)
 	GetSubscription(ctx context.Context, arg GetSubscriptionParams) (Subscription, error)
-	// Creates a row only; an existing row for the list is left alone.
+	// Creates a row; an existing row for the list is left alone, except that a
+	// subscribed rule or workplace insert revives a rule or workplace 'removed'
+	// row (taking its source and rule): automation may undo its own removal,
+	// never an admin's (see RemoveSubscriptionManually).
 	InsertSubscription(ctx context.Context, arg InsertSubscriptionParams) (int64, error)
 	LinkListmonkSubscriber(ctx context.Context, arg LinkListmonkSubscriberParams) error
 	ListAllLists(ctx context.Context) ([]NewsletterList, error)
@@ -109,6 +112,9 @@ type Querier interface {
 	// already rejected the same change with an identical payload. Returns 1
 	// when the change is now pending, 0 when it was suppressed.
 	RaisePendingChange(ctx context.Context, arg RaisePendingChangeParams) (int64, error)
+	// An admin's removal (here or in the Listmonk UI): the row becomes a
+	// 'manual' 'removed' row, which automation never revives.
+	RemoveSubscriptionManually(ctx context.Context, arg RemoveSubscriptionManuallyParams) error
 	// Dead job back to pending, due now, with a fresh attempt count.
 	RetryJob(ctx context.Context, id pgtype.UUID) (ProviderJob, error)
 	RuleExists(ctx context.Context, id pgtype.UUID) (bool, error)

@@ -179,8 +179,9 @@ func (s Service) AddToList(ctx context.Context, queries *db.Queries, listID pgty
 	return subscriber, s.push(ctx, queries, subscriber.ID)
 }
 
-// RemoveFromList is flow 4's admin removal: a 'subscribed' row becomes
-// 'removed'. An unsubscribed, removed or missing row changes nothing.
+// RemoveFromList is flow 4's admin removal: a 'subscribed' row becomes a
+// 'manual' 'removed' row, so automation never re-adds it. An unsubscribed,
+// removed or missing row changes nothing.
 func (s Service) RemoveFromList(ctx context.Context, queries *db.Queries, listID pgtype.UUID, memberNumber int32) error {
 	if _, err := queries.GetList(ctx, listID); errors.Is(err, pgx.ErrNoRows) {
 		return ErrListNotFound
@@ -194,7 +195,7 @@ func (s Service) RemoveFromList(ctx context.Context, queries *db.Queries, listID
 	if err != nil {
 		return err
 	}
-	if err := queries.SetSubscriptionStatus(ctx, db.SetSubscriptionStatusParams{SubscriberID: subscriber.ID, ListID: listID, Status: "removed"}); err != nil {
+	if err := queries.RemoveSubscriptionManually(ctx, db.RemoveSubscriptionManuallyParams{SubscriberID: subscriber.ID, ListID: listID}); err != nil {
 		return err
 	}
 	return s.push(ctx, queries, subscriber.ID)
@@ -258,7 +259,7 @@ func (s Service) SelfUnsubscribe(ctx context.Context, queries *db.Queries, subsc
 
 // AddAutomatic is one subscription_add from the reconciliation: give the
 // member a 'subscribed' row on the list with this source (and rule), unless
-// a row exists by now. Pushes when it inserted one. A list deleted
+// a row exists by now (a rule or workplace 'removed' row is revived). Pushes when it inserted one. A list deleted
 // meanwhile is ErrListNotFound, a rule deleted meanwhile ErrRuleNotFound.
 func (s Service) AddAutomatic(ctx context.Context, queries *db.Queries, memberNumber int32, listID pgtype.UUID, source string, ruleID pgtype.UUID) error {
 	if list, err := queries.GetList(ctx, listID); errors.Is(err, pgx.ErrNoRows) || (err == nil && list.DeletedAt.Valid) {
@@ -321,10 +322,11 @@ func memberSubscription(ctx context.Context, queries *db.Queries, listID pgtype.
 }
 
 // ApplyMember brings the subscriber's automatic subscriptions in line with
-// DesiredLists: a desired list with no row gets a 'subscribed' row; a
-// 'subscribed' rule or workplace row no longer desired becomes 'removed'.
-// Every other row (unsubscribed, removed, manual, self) is left alone, so
-// automation never revives an opt-out or an admin removal. changed reports
+// DesiredLists: a desired list with no row gets a 'subscribed' row, and a
+// rule or workplace 'removed' row on it is revived; a 'subscribed' rule or
+// workplace row no longer desired becomes 'removed'. Every other row
+// (unsubscribed, manual, self, which includes admin removals) is left
+// alone, so automation never revives an opt-out or an admin removal. changed reports
 // whether any row was written.
 func ApplyMember(ctx context.Context, queries *db.Queries, subscriberID pgtype.UUID, member Member) (changed bool, unmatchedWorkplace *int32, err error) {
 	rules, err := queries.ListRules(ctx)

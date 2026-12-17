@@ -137,9 +137,9 @@ func RunOrcaReconciliation(ctx context.Context, pool *pgxpool.Pool, client *orca
 }
 
 // raiseSubscriptionDrift raises a change for each row ApplyMember would
-// change: a desired list with no row, and a subscribed rule or workplace
-// row no longer desired. Every other row (unsubscribed, removed, manual,
-// self) is never proposed.
+// change: a desired list with no row or a rule or workplace 'removed' row,
+// and a subscribed rule or workplace row no longer desired. Every other row
+// (unsubscribed, manual, self) is never proposed.
 func raiseSubscriptionDrift(raise func(string, int32, pgtype.UUID, any) error, member members.Member,
 	rows []db.Subscription, rules []db.SubscriptionRule, lists []db.NewsletterList) error {
 	existing := map[pgtype.UUID]db.Subscription{}
@@ -150,7 +150,9 @@ func raiseSubscriptionDrift(raise func(string, int32, pgtype.UUID, any) error, m
 	wanted := map[pgtype.UUID]bool{}
 	for _, entry := range desired {
 		wanted[entry.ListID] = true
-		if _, ok := existing[entry.ListID]; !ok {
+		row, ok := existing[entry.ListID]
+		revivable := row.Status == "removed" && (row.Source == members.SourceRule || row.Source == members.SourceWorkplace)
+		if !ok || revivable {
 			if err := raise(ChangeSubscriptionAdd, member.MemberNumber, entry.ListID, SubscriptionChange{Source: entry.Source, RuleID: entry.RuleID}); err != nil {
 				return err
 			}
